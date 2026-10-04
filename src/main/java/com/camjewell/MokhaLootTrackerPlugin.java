@@ -1029,7 +1029,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
             return 0;
         }
 
-        int itemValue = itemManager.getItemPrice(itemId) * quantity;
+        int itemValue = getItemGePrice(itemId) * quantity;
 
         if (isMokhaCloth(itemName) && itemValue == 0) {
             int clothValue = getMokhaClothValue();
@@ -1062,6 +1062,10 @@ public class MokhaLootTrackerPlugin extends Plugin {
 
     private int getItemHighAlchPrice(int itemId) {
         return Math.max(0, itemManager.getItemComposition(itemId).getHaPrice());
+    }
+
+    private int getItemGePrice(int itemId) {
+        return (int) Math.min(Integer.MAX_VALUE, itemManager.getItemPrice(itemId));
     }
 
     /**
@@ -1227,7 +1231,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
      */
     private int getPricePerDose(int itemId) {
         String itemName = itemManager.getItemComposition(itemId).getName();
-        int fullPrice = itemManager.getItemPrice(itemId);
+        int fullPrice = getItemGePrice(itemId);
         Matcher matcher = DOSE_PATTERN.matcher(itemName);
         if (matcher.find()) {
             return fullPrice / Integer.parseInt(matcher.group(1));
@@ -1805,7 +1809,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
 
                 int itemId = getItemIdForName(item.name);
                 if (itemId > 0) {
-                    int gePrice = itemManager.getItemPrice(itemId);
+                    int gePrice = getItemGePrice(itemId);
                     int haPrice = getItemHighAlchPrice(itemId);
                     item.pricePerItem = gePrice;
                     item.haPricePerItem = haPrice;
@@ -2238,7 +2242,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
             if (ing.priceless)
                 continue;
             double qty = ing.totalQuantity(charges);
-            int price = itemManager.getItemPrice(ing.itemId);
+            int price = getItemGePrice(ing.itemId);
             totalCost += Math.round(qty * price);
         }
         return totalCost;
@@ -2616,9 +2620,9 @@ public class MokhaLootTrackerPlugin extends Plugin {
      * Returns the calculated value, or 0 if unable to determine component prices
      */
     private int calculateMokhaClothValue() {
-        int conflictionGauntletsPrice = itemManager.getItemPrice(31106); // Confliction Gauntlets
-        int demonTearPrice = itemManager.getItemPrice(31111); // Demon Tear
-        int tormentedBraceletPrice = itemManager.getItemPrice(19544); // Tormented Bracelet
+        int conflictionGauntletsPrice = getItemGePrice(31106); // Confliction Gauntlets
+        int demonTearPrice = getItemGePrice(31111); // Demon Tear
+        int tormentedBraceletPrice = getItemGePrice(19544); // Tormented Bracelet
 
         if (conflictionGauntletsPrice <= 0 || demonTearPrice <= 0 || tormentedBraceletPrice <= 0) {
             return 0; // Return 0 if any component price is unavailable
