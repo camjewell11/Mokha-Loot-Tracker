@@ -24,8 +24,6 @@ class HighscoresSyncService {
     private static final int COLLECTION_LOG_EXPECTED_UNIQUE_SLOTS = 4;
     private static final Pattern WAVE_KEYWORD_LINE_PATTERN = Pattern
             .compile("(?i)\\bwave\\s*(\\d+\\+?)\\b\\s*[:\\-]?\\s*([\\d,]+)");
-    private static final Pattern WAVE_COMPACT_LINE_PATTERN = Pattern
-            .compile("^(\\d+\\+?)\\s*[:\\-]?\\s*([\\d,]+)$");
     private static final Pattern LEVEL_COMPLETION_LINE_PATTERN = Pattern
             .compile("(?i)\\blevel\\s*(\\d+\\+?)\\b\\s+([\\d,]+)(?:\\s+[a-z])?");
     private static final Pattern LEVEL_ONLY_LINE_PATTERN = Pattern
@@ -262,16 +260,6 @@ class HighscoresSyncService {
             Integer wave = parseWaveToken(keywordMatcher.group(1));
             Long count = parseCountToken(keywordMatcher.group(2));
             if (wave != null && count != null) {
-                parsed.merge(normalizeWaveKey(wave), count, (a, b) -> Math.max(a, b));
-                return true;
-            }
-        }
-
-        Matcher compactMatcher = WAVE_COMPACT_LINE_PATTERN.matcher(line);
-        if (compactMatcher.find()) {
-            Integer wave = parseWaveToken(compactMatcher.group(1));
-            Long count = parseCountToken(compactMatcher.group(2));
-            if (wave != null && count != null && wave >= 1 && wave <= 99) {
                 parsed.merge(normalizeWaveKey(wave), count, (a, b) -> Math.max(a, b));
                 return true;
             }
