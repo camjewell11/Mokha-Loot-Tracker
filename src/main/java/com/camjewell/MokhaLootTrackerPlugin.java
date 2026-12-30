@@ -29,6 +29,7 @@ import com.google.inject.Provides;
 
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.NPC;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -268,7 +269,16 @@ public class MokhaLootTrackerPlugin extends Plugin {
         // Load persisted historical data (default profile before we know account name)
         activeHistoricalPlayerKey = DEFAULT_PLAYER_PROFILE_KEY;
         loadHistoricalData();
-        updatePanelData();
+
+        // startUp runs on the Swing thread, but item lookups must happen on the client
+        // thread and need the game cache, which is not loaded until the login screen.
+        clientThread.invokeLater(() -> {
+            if (client.getGameState().getState() < GameState.LOGIN_SCREEN.getState()) {
+                return false;
+            }
+            updatePanelData();
+            return true;
+        });
     }
 
     @Override
@@ -1500,7 +1510,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
                         }
                     }
                 }
-            } catch (AssertionError ignored) {
+            } catch (AssertionError | IllegalStateException ignored) {
                 // Client access attempted off-thread; fall back to current/default key.
             }
         }
