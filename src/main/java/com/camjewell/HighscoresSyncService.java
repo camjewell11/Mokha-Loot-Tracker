@@ -57,10 +57,6 @@ class HighscoresSyncService {
         this.collectionLogClaimedUniqueCounts = collectionLogClaimedUniqueCounts;
     }
 
-    boolean isHighscoresBaselineSynced() {
-        return highscoresBaselineSynced;
-    }
-
     void setHighscoresBaselineSynced(boolean synced) {
         this.highscoresBaselineSynced = synced;
     }

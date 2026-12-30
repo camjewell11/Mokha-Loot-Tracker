@@ -78,6 +78,28 @@ class HistoricalRunService {
         }
     }
 
+    /**
+     * Adds one completion for every wave cleared this run. Waves passed without
+     * opening the loot window have their loot stored under a later wave, so the
+     * whole group is counted. Waves 9 and up share key 9.
+     */
+    void addCompletedWaves(
+            Map<Integer, List<LootItem>> lootByWave,
+            Map<Integer, Integer> waveGroupStart,
+            Map<Integer, Long> completedByWave) {
+        for (Map.Entry<Integer, List<LootItem>> entry : lootByWave.entrySet()) {
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+
+            int lastWave = entry.getKey();
+            int firstWave = Math.max(1, waveGroupStart.getOrDefault(lastWave, lastWave));
+            for (int wave = firstWave; wave <= lastWave; wave++) {
+                completedByWave.merge(Math.min(wave, 9), 1L, Long::sum);
+            }
+        }
+    }
+
     boolean restoreCurrentRunLootJsonAsUnclaimed(
             String currentRunJson,
             Gson gson,

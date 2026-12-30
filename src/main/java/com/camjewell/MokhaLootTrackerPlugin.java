@@ -959,13 +959,6 @@ public class MokhaLootTrackerPlugin extends Plugin {
         }
     }
 
-    private int normalizeWaveKey(int wave) {
-        if (wave < 1) {
-            return 1;
-        }
-        return wave >= 9 ? 9 : wave;
-    }
-
     private String formatLootValueText(long originalValue, long adjustedValue, long adjustedHaValue) {
         return String.format("Value: %,d gp (<col=%s>GE: %,d gp</col>, <col=%s>HA: %,d gp</col>)",
                 originalValue,
@@ -1135,24 +1128,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
     }
 
     private void incrementLocalWaveCompletionsFromCurrentRun() {
-        if (!highscoresSyncService.isHighscoresBaselineSynced()) {
-            return;
-        }
-
-        for (Map.Entry<Integer, List<LootItem>> entry : lootByWave.entrySet()) {
-            if (entry.getValue() == null || entry.getValue().isEmpty()) {
-                continue;
-            }
-
-            int waveKey = normalizeWaveKey(entry.getKey());
-            if (waveKey < 1) {
-                continue;
-            }
-
-            localCompletedRunsSinceLastSyncByWave.put(
-                    waveKey,
-                    localCompletedRunsSinceLastSyncByWave.getOrDefault(waveKey, 0L) + 1L);
-        }
+        historicalRunService.addCompletedWaves(lootByWave, waveGroupStart, localCompletedRunsSinceLastSyncByWave);
     }
 
     /**
@@ -1401,42 +1377,46 @@ public class MokhaLootTrackerPlugin extends Plugin {
         try {
             String clipboardText = (String) Toolkit.getDefaultToolkit().getSystemClipboard()
                     .getData(DataFlavor.stringFlavor);
-            String currentPlayerKey = getCurrentPlayerProfileKey();
-            historicalDataManager.importActivePlayerDataJson(clipboardText, currentPlayerKey);
+            // The button runs on the Swing thread, but reading the player name and
+            // refreshing the panel must happen on the client thread.
+            clientThread.invoke(() -> applyImportedHistoricalData(clipboardText));
+        } catch (UnsupportedFlavorException e) {
+            log.error("[Mokha] Clipboard does not contain text", e);
+            showImportMessage("Clipboard does not contain text data.", "Import Failed", JOptionPane.ERROR_MESSAGE);
+        } catch (IOException | RuntimeException e) {
+            log.error("[Mokha] Failed to read clipboard", e);
+            showImportMessage("Failed to import historical stats.\n" + e.getMessage(), "Import Failed",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void applyImportedHistoricalData(String json) {
+        try {
+            historicalDataManager.importActivePlayerDataJson(json, getCurrentPlayerProfileKey());
             copyHistoricalDataFromManager();
             saveHistoricalData();
             updatePanelData();
-
-            JOptionPane.showMessageDialog(panel,
-                    "Historical stats imported from clipboard.",
-                    "Import Complete",
+            showImportMessage("Historical stats imported from clipboard.", "Import Complete",
                     JOptionPane.INFORMATION_MESSAGE);
-        } catch (UnsupportedFlavorException e) {
-            log.error("[Mokha] Clipboard does not contain text", e);
-            JOptionPane.showMessageDialog(panel,
-                    "Clipboard does not contain text data.",
-                    "Import Failed",
-                    JOptionPane.ERROR_MESSAGE);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             log.error("[Mokha] Failed to import historical data", e);
-            JOptionPane.showMessageDialog(panel,
-                    "Failed to import historical stats.\n" + e.getMessage(),
-                    "Import Failed",
-                    JOptionPane.ERROR_MESSAGE);
-        } catch (RuntimeException e) {
-            log.error("[Mokha] Unexpected error importing historical data", e);
-            JOptionPane.showMessageDialog(panel,
-                    "Failed to import historical stats.\n" + e.getMessage(),
-                    "Import Failed",
+            showImportMessage("Failed to import historical stats.\n" + e.getMessage(), "Import Failed",
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /** Queued on the Swing thread, as the dialog blocks until it is dismissed. */
+    private void showImportMessage(String message, String title, int messageType) {
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(panel, message, title, messageType));
     }
 
     private void syncHistoricalDataManagerState() {
         historicalDataManager.setHistoricalClaimedItemsByWave(historicalClaimedItemsByWave);
         historicalDataManager.setHistoricalSuppliesUsed(historicalSuppliesUsed);
         historicalDataManager.setHistoricalClaimedByWave(historicalClaimedByWave);
-        historicalDataManager.setHistoricalCompletedRunsByWave(historicalCompletedRunsByWave);
+        // Includes runs since the last scoreboard sync, which would otherwise be lost
+        // when the client closes. The next sync replaces them with the real counts.
+        historicalDataManager.setHistoricalCompletedRunsByWave(getEffectiveHistoricalCompletedRunsByWave());
         historicalDataManager.setCollectionLogClaimedUniqueCounts(collectionLogClaimedUniqueCounts);
         historicalDataManager.setHistoricalTotalClaimed(historicalTotalClaimed);
         historicalDataManager.setHistoricalClaims(historicalClaims);
@@ -1535,6 +1515,10 @@ public class MokhaLootTrackerPlugin extends Plugin {
      * Clear all current and historical data
      */
     private void clearAllData() {
+        clientThread.invoke(this::clearAllDataOnClientThread);
+    }
+
+    private void clearAllDataOnClientThread() {
         // Clear current run data
         lootByWave.clear();
         previousRunLootByWave.clear();
@@ -1554,7 +1538,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
         historicalClaims = 0;
         historicalDeaths = 0;
         historicalClaimedByWave.clear();
-        historicalCompletedRunsByWave.clear();
+        clearDrynessData();
         historicalClaimedItemsByWave.clear();
         historicalSuppliesUsed.clear();
         historicalUnclaimedByWave.clear();
@@ -1570,34 +1554,49 @@ public class MokhaLootTrackerPlugin extends Plugin {
 
     }
 
+    // The clear buttons run on the Swing thread, but refreshing the panel looks up
+    // items, which must happen on the client thread.
     private void clearClaimedHistoricalData() {
-        historicalTotalClaimed = 0;
-        historicalClaims = 0;
-        historicalClaimedByWave.clear();
-        historicalCompletedRunsByWave.clear();
-        historicalClaimedItemsByWave.clear();
+        clientThread.invoke(() -> {
+            historicalTotalClaimed = 0;
+            historicalClaims = 0;
+            historicalClaimedByWave.clear();
+            clearDrynessData();
+            historicalClaimedItemsByWave.clear();
 
-        updatePanelData();
-        saveHistoricalData();
-
+            saveHistoricalData();
+            updatePanelData();
+        });
     }
 
     private void clearUnclaimedHistoricalData() {
-        historicalUnclaimedByWave.clear();
-        historicalUnclaimedItemsByWave.clear();
+        clientThread.invoke(() -> {
+            historicalUnclaimedByWave.clear();
+            historicalUnclaimedItemsByWave.clear();
 
-        updatePanelData();
-        saveHistoricalData();
-
+            saveHistoricalData();
+            updatePanelData();
+        });
     }
 
     private void clearSuppliesHistoricalData() {
-        historicalSupplyCost = 0;
-        historicalSuppliesUsed.clear();
+        clientThread.invoke(() -> {
+            historicalSupplyCost = 0;
+            historicalSuppliesUsed.clear();
 
-        updatePanelData();
-        saveHistoricalData();
+            saveHistoricalData();
+            updatePanelData();
+        });
+    }
 
+    /**
+     * Clears wave completions and collection log counts together. Keeping only one
+     * would compare drops received against waves that are no longer counted.
+     */
+    private void clearDrynessData() {
+        historicalCompletedRunsByWave.clear();
+        localCompletedRunsSinceLastSyncByWave.clear();
+        collectionLogClaimedUniqueCounts.clear();
     }
 
     private void removeHistoricalClaimedWaveItem(int wave, String itemName) {
@@ -2530,7 +2529,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
     }
 
     private Map<Integer, Long> getEffectiveHistoricalCompletedRunsByWave() {
-        if (!highscoresSyncService.isHighscoresBaselineSynced() || localCompletedRunsSinceLastSyncByWave.isEmpty()) {
+        if (localCompletedRunsSinceLastSyncByWave.isEmpty()) {
             return historicalCompletedRunsByWave;
         }
 
