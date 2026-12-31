@@ -194,6 +194,10 @@ public class MokhaLootTrackerPlugin extends Plugin {
     // Supply consumption tracking
     private final Map<Integer, Integer> initialSupplySnapshot = new HashMap<>();
     private final Map<Integer, Integer> totalSuppliesConsumed = new HashMap<>();
+    // Parts of the current run already added to the historical data. Logging out saves
+    // a run that may still be going, so ending it must only add what is new.
+    private final Set<Integer> archivedWaves = new HashSet<>();
+    private final Map<Integer, Integer> archivedSupplies = new HashMap<>();
     private final Map<Integer, Integer> lastWeaponAmmoSnapshot = new HashMap<>();
 
     // Historical tracking (persisted across runs)
@@ -326,6 +330,8 @@ public class MokhaLootTrackerPlugin extends Plugin {
                 lootByWave.clear();
                 previousLootSnapshot.clear();
                 totalSuppliesConsumed.clear();
+                archivedWaves.clear();
+                archivedSupplies.clear();
 
                 // Reset performance tracking for new run
                 performanceTracker.resetForRunStart(
@@ -715,12 +721,14 @@ public class MokhaLootTrackerPlugin extends Plugin {
         net.runelite.api.GameState state = event.getGameState();
         if (state == net.runelite.api.GameState.LOGIN_SCREEN ||
                 state == net.runelite.api.GameState.HOPPING) {
+            // The run is kept in case the player logs back in to it.
             if (inMokhaArena && !lootByWave.isEmpty()) {
                 if (lootManuallyTaken) {
                     capturePreviousRunSnapshot(true);
                     updateHistoricalDataOnClaim();
                 } else {
                     capturePreviousRunSnapshot(false);
+                    archiveCurrentRunSuppliesToHistorical();
                     moveCurrentRunUnclaimedToHistorical();
                 }
                 lootManuallyTaken = false;
@@ -1120,15 +1128,12 @@ public class MokhaLootTrackerPlugin extends Plugin {
      * disconnect)
      */
     private void moveCurrentRunUnclaimedToHistorical() {
-        incrementLocalWaveCompletionsFromCurrentRun();
+        Map<Integer, List<LootItem>> newLoot = historicalRunService.takeUnarchivedLoot(lootByWave, archivedWaves);
+        historicalRunService.addCompletedWaves(newLoot, waveGroupStart, localCompletedRunsSinceLastSyncByWave);
         historicalRunService.moveCurrentRunUnclaimedToHistorical(
-                lootByWave,
+                newLoot,
                 historicalUnclaimedByWave,
                 historicalUnclaimedItemsByWave);
-    }
-
-    private void incrementLocalWaveCompletionsFromCurrentRun() {
-        historicalRunService.addCompletedWaves(lootByWave, waveGroupStart, localCompletedRunsSinceLastSyncByWave);
     }
 
     /**
@@ -1480,6 +1485,12 @@ public class MokhaLootTrackerPlugin extends Plugin {
         if (hasHistoricalDataInMemory()) {
             saveHistoricalData();
         }
+        if (inMokhaArena) {
+            // Logged in to another account. The run was saved to its own account at
+            // logout, so drop it rather than carry it over to this one.
+            applyArenaState(arenaStateService.createArenaExitState());
+            clearCurrentRunTrackingCollections();
+        }
         activeHistoricalPlayerKey = currentKey;
         loadHistoricalData();
         updatePanelData();
@@ -1538,6 +1549,8 @@ public class MokhaLootTrackerPlugin extends Plugin {
         previousLootSnapshot.clear();
         initialSupplySnapshot.clear();
         totalSuppliesConsumed.clear();
+        archivedWaves.clear();
+        archivedSupplies.clear();
 
         // Clear historical data
         historicalTotalClaimed = 0;
@@ -1991,6 +2004,8 @@ public class MokhaLootTrackerPlugin extends Plugin {
                 totalSuppliesConsumed,
                 initialSupplySnapshot);
 
+        archivedWaves.clear();
+        archivedSupplies.clear();
         lastLootWindowWave = 0;
         waveGroupStart.clear();
 
@@ -2003,7 +2018,8 @@ public class MokhaLootTrackerPlugin extends Plugin {
         // by applyIntegerWeaponChargeToHistorical() and must not be archived as raw
         // market-price entries.
         Map<Integer, Integer> filteredSupplies = new HashMap<>();
-        for (Map.Entry<Integer, Integer> e : totalSuppliesConsumed.entrySet()) {
+        for (Map.Entry<Integer, Integer> e : historicalRunService
+                .takeUnarchivedSupplies(totalSuppliesConsumed, archivedSupplies).entrySet()) {
             if (!TrackedWeapon.isConfigChargeItemId(e.getKey())) {
                 filteredSupplies.put(e.getKey(), e.getValue());
             }
@@ -2020,10 +2036,11 @@ public class MokhaLootTrackerPlugin extends Plugin {
      * Update historical data when loot is claimed
      */
     private void updateHistoricalDataOnClaim() {
-        incrementLocalWaveCompletionsFromCurrentRun();
+        Map<Integer, List<LootItem>> newLoot = historicalRunService.takeUnarchivedLoot(lootByWave, archivedWaves);
+        historicalRunService.addCompletedWaves(newLoot, waveGroupStart, localCompletedRunsSinceLastSyncByWave);
 
         long claimedValue = historicalRunService.applyClaimedLoot(
-                lootByWave,
+                newLoot,
                 historicalClaimedByWave,
                 historicalClaimedItemsByWave);
         historicalTotalClaimed += claimedValue;
@@ -2683,6 +2700,12 @@ public class MokhaLootTrackerPlugin extends Plugin {
     }
 
     private void capturePreviousRunSnapshot(boolean claimed) {
+        // Nothing has happened since the run was saved at logout, so what was captured
+        // then still stands, including whether the loot was claimed.
+        if (!claimed && !archivedWaves.isEmpty() && archivedWaves.containsAll(lootByWave.keySet())) {
+            return;
+        }
+
         previousRunLootByWave.clear();
         previousRunSuppliesConsumed.clear();
         previousRunWeaponChargesData.clear();

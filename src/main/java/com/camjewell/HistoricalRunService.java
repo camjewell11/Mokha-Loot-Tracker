@@ -4,11 +4,37 @@ import java.lang.reflect.Type;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
 class HistoricalRunService {
+    /** Returns the waves not yet archived and marks them as archived. */
+    Map<Integer, List<LootItem>> takeUnarchivedLoot(
+            Map<Integer, List<LootItem>> lootByWave,
+            Set<Integer> archivedWaves) {
+        Map<Integer, List<LootItem>> unarchived = new HashMap<>(lootByWave);
+        unarchived.keySet().removeAll(archivedWaves);
+        archivedWaves.addAll(unarchived.keySet());
+        return unarchived;
+    }
+
+    /** Returns the quantities used since the last call and marks them as archived. */
+    Map<Integer, Integer> takeUnarchivedSupplies(
+            Map<Integer, Integer> consumed,
+            Map<Integer, Integer> archivedSupplies) {
+        Map<Integer, Integer> unarchived = new HashMap<>();
+        for (Map.Entry<Integer, Integer> entry : consumed.entrySet()) {
+            int quantity = entry.getValue() - archivedSupplies.getOrDefault(entry.getKey(), 0);
+            if (quantity != 0) {
+                unarchived.put(entry.getKey(), quantity);
+            }
+        }
+        archivedSupplies.putAll(consumed);
+        return unarchived;
+    }
+
     long applyClaimedLoot(
             Map<Integer, List<LootItem>> lootByWave,
             Map<Integer, Long> historicalClaimedByWave,

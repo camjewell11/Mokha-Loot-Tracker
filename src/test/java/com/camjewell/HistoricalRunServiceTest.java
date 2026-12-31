@@ -5,8 +5,10 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.Test;
 
@@ -49,5 +51,34 @@ public class HistoricalRunServiceTest {
         service.addCompletedWaves(lootByWave, waveGroupStart, completed);
 
         assertTrue(completed.isEmpty());
+    }
+
+    @Test
+    public void archivesEachWaveOnlyOnce() {
+        Set<Integer> archived = new HashSet<>();
+        lootByWave.put(1, LOOT);
+        lootByWave.put(2, LOOT);
+
+        // Saved at logout, then the run carries on for another wave.
+        assertEquals(Set.of(1, 2), service.takeUnarchivedLoot(lootByWave, archived).keySet());
+        lootByWave.put(3, LOOT);
+        assertEquals(Set.of(3), service.takeUnarchivedLoot(lootByWave, archived).keySet());
+        assertTrue(service.takeUnarchivedLoot(lootByWave, archived).isEmpty());
+
+        // The run itself keeps all of its loot.
+        assertEquals(3, lootByWave.size());
+    }
+
+    @Test
+    public void archivesOnlySuppliesUsedSinceLastTime() {
+        Map<Integer, Integer> consumed = new HashMap<>(Map.of(100, 4));
+        Map<Integer, Integer> archived = new HashMap<>();
+
+        assertEquals(Map.of(100, 4), service.takeUnarchivedSupplies(consumed, archived));
+        assertTrue(service.takeUnarchivedSupplies(consumed, archived).isEmpty());
+
+        consumed.put(100, 6);
+        consumed.put(200, 1);
+        assertEquals(Map.of(100, 2, 200, 1), service.takeUnarchivedSupplies(consumed, archived));
     }
 }
