@@ -77,10 +77,9 @@ class PanelDataService {
         for (int wave = 1; wave <= 10; wave++) {
             Map<String, ItemData> claimedItems = buildWaveItemData(
                     wave,
-                    historicalClaimedItemsByWave,
-                    true);
+                    historicalClaimedItemsByWave);
             claimedItems = sortItemDataMapForDisplay(claimedItems, config);
-            long claimedWaveTotal = calculateClaimedWaveTotal(
+            long claimedWaveTotal = calculateWaveTotal(
                     wave,
                     historicalClaimedByWave,
                     historicalClaimedItemsByWave);
@@ -89,10 +88,12 @@ class PanelDataService {
 
             Map<String, ItemData> unclaimedItems = buildWaveItemData(
                     wave,
-                    historicalUnclaimedItemsByWave,
-                    false);
+                    historicalUnclaimedItemsByWave);
             unclaimedItems = sortItemDataMapForDisplay(unclaimedItems, config);
-            long unclaimedWaveTotal = historicalUnclaimedByWave.getOrDefault(wave, 0L);
+            long unclaimedWaveTotal = calculateWaveTotal(
+                    wave,
+                    historicalUnclaimedByWave,
+                    historicalUnclaimedItemsByWave);
             data.unclaimedItemsByWave.put(wave, unclaimedItems);
             data.unclaimedTotalsByWave.put(wave, unclaimedWaveTotal);
         }
@@ -219,11 +220,10 @@ class PanelDataService {
 
     private Map<String, ItemData> buildWaveItemData(
             int wave,
-            Map<Integer, Map<String, ItemAggregate>> source,
-            boolean combineNinePlus) {
+            Map<Integer, Map<String, ItemAggregate>> source) {
         Map<String, ItemData> itemData = new HashMap<>();
 
-        if (wave <= 9 || !combineNinePlus) {
+        if (wave <= 9) {
             Map<String, ItemAggregate> waveItems = source.getOrDefault(wave, new HashMap<>());
             for (ItemAggregate agg : waveItems.values()) {
                 mergeItemData(itemData, agg);
@@ -243,16 +243,16 @@ class PanelDataService {
         return itemData;
     }
 
-    private long calculateClaimedWaveTotal(
+    private long calculateWaveTotal(
             int wave,
-            Map<Integer, Long> historicalClaimedByWave,
-            Map<Integer, Map<String, ItemAggregate>> historicalClaimedItemsByWave) {
+            Map<Integer, Long> totalsByWave,
+            Map<Integer, Map<String, ItemAggregate>> itemsByWave) {
         if (wave <= 9) {
-            return historicalClaimedByWave.getOrDefault(wave, 0L);
+            return totalsByWave.getOrDefault(wave, 0L);
         }
 
         long total = 0;
-        for (Map.Entry<Integer, Long> waveTotalEntry : historicalClaimedByWave.entrySet()) {
+        for (Map.Entry<Integer, Long> waveTotalEntry : totalsByWave.entrySet()) {
             if (waveTotalEntry.getKey() >= 9) {
                 total += waveTotalEntry.getValue();
             }
@@ -262,7 +262,7 @@ class PanelDataService {
             return total;
         }
 
-        for (Map.Entry<Integer, Map<String, ItemAggregate>> waveEntry : historicalClaimedItemsByWave
+        for (Map.Entry<Integer, Map<String, ItemAggregate>> waveEntry : itemsByWave
                 .entrySet()) {
             if (waveEntry.getKey() < 9) {
                 continue;
