@@ -1825,6 +1825,11 @@ public class MokhaLootPanel extends PluginPanel {
         if (drynessAvgDepthLabel != null) {
             drynessAvgDepthLabel.setText("N/A");
         }
+        for (JLabel waveLabel : drynessWaveCompletionLabels) {
+            if (waveLabel != null) {
+                waveLabel.setText("0");
+            }
+        }
         if (dryAnyUniqueOddsLabel != null) {
             dryAnyUniqueOddsLabel.setText("0");
         }

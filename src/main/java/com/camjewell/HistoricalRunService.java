@@ -4,11 +4,37 @@ import java.lang.reflect.Type;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
 class HistoricalRunService {
+    /** Returns the waves not yet archived and marks them as archived. */
+    Map<Integer, List<LootItem>> takeUnarchivedLoot(
+            Map<Integer, List<LootItem>> lootByWave,
+            Set<Integer> archivedWaves) {
+        Map<Integer, List<LootItem>> unarchived = new HashMap<>(lootByWave);
+        unarchived.keySet().removeAll(archivedWaves);
+        archivedWaves.addAll(unarchived.keySet());
+        return unarchived;
+    }
+
+    /** Returns the quantities used since the last call and marks them as archived. */
+    Map<Integer, Integer> takeUnarchivedSupplies(
+            Map<Integer, Integer> consumed,
+            Map<Integer, Integer> archivedSupplies) {
+        Map<Integer, Integer> unarchived = new HashMap<>();
+        for (Map.Entry<Integer, Integer> entry : consumed.entrySet()) {
+            int quantity = entry.getValue() - archivedSupplies.getOrDefault(entry.getKey(), 0);
+            if (quantity != 0) {
+                unarchived.put(entry.getKey(), quantity);
+            }
+        }
+        archivedSupplies.putAll(consumed);
+        return unarchived;
+    }
+
     long applyClaimedLoot(
             Map<Integer, List<LootItem>> lootByWave,
             Map<Integer, Long> historicalClaimedByWave,
@@ -75,6 +101,28 @@ class HistoricalRunService {
 
             historicalUnclaimedByWave.put(wave, newTotal);
             historicalUnclaimedItemsByWave.put(wave, waveItems);
+        }
+    }
+
+    /**
+     * Adds one completion for every wave cleared this run. Waves passed without
+     * opening the loot window have their loot stored under a later wave, so the
+     * whole group is counted. Waves 9 and up share key 9.
+     */
+    void addCompletedWaves(
+            Map<Integer, List<LootItem>> lootByWave,
+            Map<Integer, Integer> waveGroupStart,
+            Map<Integer, Long> completedByWave) {
+        for (Map.Entry<Integer, List<LootItem>> entry : lootByWave.entrySet()) {
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+
+            int lastWave = entry.getKey();
+            int firstWave = Math.max(1, waveGroupStart.getOrDefault(lastWave, lastWave));
+            for (int wave = firstWave; wave <= lastWave; wave++) {
+                completedByWave.merge(Math.min(wave, 9), 1L, Long::sum);
+            }
         }
     }
 
