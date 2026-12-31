@@ -1236,31 +1236,7 @@ public class MokhaLootTrackerPlugin extends Plugin {
 
             copyHistoricalDataFromManager();
 
-            // Restore previous run snapshot
-            previousRunLootByWave.clear();
-            previousRunSuppliesConsumed.clear();
-            previousRunWeaponChargesData.clear();
-            previousRunWaveGroupStart.clear();
-            hasPreviousRunSnapshot = false;
-            previousRunClaimed = false;
-            previousRunPerformance = PerformanceSnapshot.empty();
-            HistoricalDataManager.PreviousRunSnapshot snap = historicalDataManager.getPreviousRunSnapshot();
-            if (snap != null && snap.hasPreviousRunSnapshot) {
-                hasPreviousRunSnapshot = true;
-                previousRunClaimed = snap.previousRunClaimed;
-                if (snap.lootByWave != null)
-                    previousRunLootByWave.putAll(snap.lootByWave);
-                if (snap.suppliesConsumed != null)
-                    previousRunSuppliesConsumed.putAll(snap.suppliesConsumed);
-                if (snap.weaponChargesData != null)
-                    previousRunWeaponChargesData.putAll(snap.weaponChargesData);
-                if (snap.waveGroupStart != null)
-                    previousRunWaveGroupStart.putAll(snap.waveGroupStart);
-                previousRunPerformance = new PerformanceSnapshot(
-                        snap.prayerUsed, snap.prayerRegained,
-                        snap.hpLost, snap.hpRegained,
-                        snap.specialAttackUses, snap.venomApplications);
-            }
+            restorePreviousRunSnapshot();
 
             // Apply ignore settings and recalculate
             applyIgnoreSettingsToHistoricalItems(historicalClaimedItemsByWave);
@@ -1299,6 +1275,33 @@ public class MokhaLootTrackerPlugin extends Plugin {
             }
         } catch (RuntimeException e) {
             log.error("[Mokha] Error loading historical data", e);
+        }
+    }
+
+    private void restorePreviousRunSnapshot() {
+        previousRunLootByWave.clear();
+        previousRunSuppliesConsumed.clear();
+        previousRunWeaponChargesData.clear();
+        previousRunWaveGroupStart.clear();
+        hasPreviousRunSnapshot = false;
+        previousRunClaimed = false;
+        previousRunPerformance = PerformanceSnapshot.empty();
+        HistoricalDataManager.PreviousRunSnapshot snap = historicalDataManager.getPreviousRunSnapshot();
+        if (snap != null && snap.hasPreviousRunSnapshot) {
+            hasPreviousRunSnapshot = true;
+            previousRunClaimed = snap.previousRunClaimed;
+            if (snap.lootByWave != null)
+                previousRunLootByWave.putAll(snap.lootByWave);
+            if (snap.suppliesConsumed != null)
+                previousRunSuppliesConsumed.putAll(snap.suppliesConsumed);
+            if (snap.weaponChargesData != null)
+                previousRunWeaponChargesData.putAll(snap.weaponChargesData);
+            if (snap.waveGroupStart != null)
+                previousRunWaveGroupStart.putAll(snap.waveGroupStart);
+            previousRunPerformance = new PerformanceSnapshot(
+                    snap.prayerUsed, snap.prayerRegained,
+                    snap.hpLost, snap.hpRegained,
+                    snap.specialAttackUses, snap.venomApplications);
         }
     }
 
@@ -1394,6 +1397,10 @@ public class MokhaLootTrackerPlugin extends Plugin {
         try {
             historicalDataManager.importActivePlayerDataJson(json, getCurrentPlayerProfileKey());
             copyHistoricalDataFromManager();
+            // Exports without a previous run leave the current one in place.
+            if (historicalDataManager.getPreviousRunSnapshot() != null) {
+                restorePreviousRunSnapshot();
+            }
             saveHistoricalData();
             updatePanelData();
             showImportMessage("Historical stats imported from clipboard.", "Import Complete",
